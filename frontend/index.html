@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>İzmir Ulaşım Rehberi</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root {
+            --primary: #3498db;
+            --bg: #f4f7f6;
+            --text: #2c3e50;
+        }
+
+        body { margin: 0; display: flex; height: 100vh; font-family: 'Segoe UI', Tahoma, sans-serif; background: var(--bg); }
+        
+        #sidebar { 
+            width: 400px; 
+            padding: 20px; 
+            background: white; 
+            overflow-y: auto; 
+            box-shadow: 4px 0 15px rgba(0,0,0,0.1); 
+            z-index: 10;
+        }
+
+        #map { flex: 1; }
+
+        h2 { color: var(--text); margin-top: 0; border-bottom: 2px solid var(--primary); padding-bottom: 10px; }
+
+        /* Input Alanları */
+        .route-inputs {
+            position: relative;
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 12px;
+            margin-bottom: 15px;
+            border: 1px solid #e0e0e0;
+        }
+
+        .coord-box { margin-bottom: 10px; }
+        .coord-label { font-size: 11px; font-weight: bold; color: #7f8c8d; text-transform: uppercase; }
+        .coord-display {
+            font-size: 13px;
+            color: var(--text);
+            background: white;
+            padding: 8px;
+            border-radius: 6px;
+            border: 1px solid #dcdde1;
+            margin-top: 4px;
+            min-height: 18px;
+        }
+
+        /* Ters Çevir Butonu */
+        #swapBtn {
+            position: absolute;
+            right: -15px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: white;
+            border: 3px solid white;
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: 0.3s;
+        }
+        #swapBtn:hover { transform: translateY(-50%) rotate(180deg); background: #2980b9; }
+
+        /* Ulaşım Modu Toggle'lar */
+        .mode-filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+        .mode-toggle {
+            flex: 1;
+            min-width: 80px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            font-size: 11px;
+            cursor: pointer;
+            background: #eee;
+            padding: 6px;
+            border-radius: 20px;
+            border: 1px solid transparent;
+            transition: 0.2s;
+        }
+        .mode-toggle input { display: none; }
+        .mode-toggle.active {
+            background: #e8f4fd;
+            border-color: var(--primary);
+            color: var(--primary);
+            font-weight: bold;
+        }
+
+        /* Tercih Butonları */
+        .pref-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 15px; }
+        .pref-btn {
+            padding: 10px;
+            background: white;
+            border: 1px solid #ddd;
+            cursor: pointer;
+            border-radius: 8px;
+            font-size: 12px;
+        }
+        .pref-btn.active { background: var(--primary); color: white; border-color: var(--primary); }
+
+        /* Sonuç Kartları */
+        #directions { display: flex; flex-direction: column; gap: 10px; }
+        .step {
+            border-left: 5px solid var(--primary);
+            padding: 12px;
+            background: #fff;
+            border-radius: 0 8px 8px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .badge {
+            padding: 3px 8px;
+            border-radius: 4px;
+            color: white;
+            font-size: 10px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <h2>İzmir Rota Planı</h2>
+
+    <div style="margin-bottom: 15px;">
+        <label style="font-size:12px;"><b>Yolcu Tipi:</b></label>
+        <select id="profileSelect" style="width:100%; padding:8px; border-radius:6px; margin-top:5px;">
+            <option value="full">Tam Tarife</option>
+            <option value="student">Öğrenci Tarifesi</option>
+        </select>
+    </div>
+
+    <div class="route-inputs">
+        <div class="coord-box">
+            <div class="coord-label">Başlangıç</div>
+            <div id="fromDisplay" class="coord-display">Haritadan seçin...</div>
+        </div>
+        <button id="swapBtn" title="Yönü Çevir">⇄</button>
+        <div class="coord-box" style="margin-bottom:0;">
+            <div class="coord-label">Bitiş</div>
+            <div id="toDisplay" class="coord-display">Haritadan seçin...</div>
+        </div>
+    </div>
+
+    <div class="mode-filters" id="modeFilters">
+        <label class="mode-toggle active" data-mode="BUS"><input type="checkbox" checked> Otobüs(ESHOT)</label>
+        <label class="mode-toggle active" data-mode="RAIL"><input type="checkbox" checked> İZBAN</label>
+        <label class="mode-toggle active" data-mode="TRAM"><input type="checkbox" checked> Tramvay</label>
+        
+    </div>
+
+    <div class="pref-buttons">
+        <button class="pref-btn active" data-pref="fastest"> En Hızlı</button>
+        <button class="pref-btn" data-pref="cheapest"> En Ucuz</button>
+        <button class="pref-btn" data-pref="leastTransfers"> En Az Aktarma</button>
+        <button class="pref-btn" data-pref="leastWalking"> En Az Yürüyüş</button>
+    </div>
+
+    <p id="status" style="font-size:13px; color:#666; background:#f0f7ff; padding:8px; border-radius:6px;">📍 Haritadan iki nokta seçin.</p>
+    <div id="summary"></div>
+    <div id="directions"></div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@mapbox/polyline@1.1.1/src/polyline.js"></script>
+
+<script>
+    const map = L.map('map').setView([38.4189, 27.1287], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+    let points = [];
+    let markers = [];
+    let routeLayers = [];
+    let currentItineraries = [];
+
+    const modeNames = { BUS: " Otobüs", RAIL: " İzban / Metro", TRAM: " Tramvay", FERRY: " Vapur", WALK: " Yürüme", SUBWAY: " Metro" };
+    const colors = { WALK:"#95a5a6", BUS:"#e67e22", RAIL:"#e74c3c", TRAM:"#2ecc71", SUBWAY:"#1abc9c", FERRY:"#3498db" };
+
+    // Toggle logic
+    document.querySelectorAll('.mode-toggle').forEach(label => {
+        label.onclick = function() {
+            const cb = this.querySelector('input');
+            cb.checked = !cb.checked;
+            this.classList.toggle('active', cb.checked);
+            if(currentItineraries.length > 0) applyPreference();
+        }
+    });
+
+    map.on('click', e => {
+        if (points.length >= 2) {
+            points = [];
+            markers.forEach(m => map.removeLayer(m));
+            routeLayers.forEach(l => map.removeLayer(l));
+            markers = []; routeLayers = [];
+            document.getElementById('directions').innerHTML = "";
+            document.getElementById('summary').innerHTML = "";
+        }
+        points.push(e.latlng);
+        const m = L.marker(e.latlng).addTo(map);
+        markers.push(m);
+        updatePointDisplays();
+        if (points.length === 2) fetchRoute();
+    });
+
+    function updatePointDisplays() {
+        document.getElementById('fromDisplay').textContent = points[0] ? `${points[0].lat.toFixed(4)}, ${points[0].lng.toFixed(4)}` : "Haritadan seçin...";
+        document.getElementById('toDisplay').textContent = points[1] ? `${points[1].lat.toFixed(4)}, ${points[1].lng.toFixed(4)}` : "Haritadan seçin...";
+    }
+
+    async function fetchRoute() {
+        document.getElementById('status').innerText = "Rota aranıyor...";
+        try {
+            const res = await fetch('http://localhost:3000/get-route', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    from: { lat: points[0].lat, lon: points[0].lng },
+                    to: { lat: points[1].lat, lon: points[1].lng },
+                    numItineraries: 10
+                })
+            });
+            currentItineraries = await res.json();
+            applyPreference();
+            document.getElementById('status').innerText = " Rota bulundu.";
+        } catch(e) { document.getElementById('status').innerText = " Sunucu hatası."; }
+    }
+
+    function applyPreference() {
+        const pref = document.querySelector(".pref-btn.active").dataset.pref;
+        const profile = document.getElementById('profileSelect').value;
+        const activeModes = Array.from(document.querySelectorAll('.mode-toggle input:checked')).map(i => i.parentElement.dataset.mode);
+
+        let scored = currentItineraries.map(it => {
+            let walkDist = 0, totalDur = 0, cost = 0, firstPaid = false, hasForbidden = false;
+            it.legs.forEach(leg => {
+                totalDur += leg.duration;
+                if (leg.mode === "WALK") {
+                    const coords = polyline.decode(leg.legGeometry.points);
+                    for (let i=1; i<coords.length; i++) {
+                        const p1 = coords[i-1], p2 = coords[i];
+                        const R = 6371e3; const dLat = (p2[0]-p1[0])*Math.PI/180; const dLon = (p2[1]-p1[1])*Math.PI/180;
+                        const a = Math.sin(dLat/2)**2 + Math.cos(p1[0]*Math.PI/180)*Math.cos(p2[0]*Math.PI/180)*Math.sin(dLon/2)**2;
+                        walkDist += R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+                    }
+                } else {
+                    if (!activeModes.includes(leg.mode) && !(leg.mode === "SUBWAY" && activeModes.includes("RAIL"))) hasForbidden = true;
+                    if (!firstPaid) { cost = (profile === "student" ? 10 : 25); firstPaid = true; }
+                }
+            });
+            const transfers = Math.max(0, it.legs.filter(l => l.mode !== "WALK").length - 1);
+            return { it, totalDur, transfers, cost, walkDist, hasForbidden };
+        });
+
+        // KISITLAMALAR
+        let candidates = scored.filter(s => !s.hasForbidden && s.walkDist <= 3000);
+        if (pref === "leastTransfers") candidates = candidates.filter(s => s.transfers <= 3);
+
+        if (candidates.length === 0) {
+            document.getElementById('directions').innerHTML = "<p style='color:red; font-size:12px;'>Uygun rota bulunamadı (3km yürüme veya mod sınırı).</p>";
+            return;
+        }
+
+        candidates.sort((a,b) => {
+            if (pref === "fastest") return a.totalDur - b.totalDur;
+            if (pref === "cheapest") return a.cost - b.cost || a.totalDur - b.totalDur;
+            if (pref === "leastTransfers") return a.transfers - b.transfers || a.totalDur - b.totalDur;
+            return a.walkDist - b.walkDist || a.totalDur - b.totalDur;
+        });
+
+        renderRoute(candidates[0]);
+    }
+
+    function renderRoute(choice) {
+        routeLayers.forEach(l => map.removeLayer(l));
+        routeLayers = [];
+        const dir = document.getElementById("directions");
+        dir.innerHTML = "";
+
+        document.getElementById("summary").innerHTML = `
+            <div style="background:#e8f4fd; padding:10px; border-radius:8px; margin-bottom:10px; font-size:12px; display:grid; grid-template-columns:1fr 1fr; gap:5px;">
+                <span>⏱️ <b>${Math.round(choice.totalDur/60)} dk</b></span>
+                <span>🔁 <b>${choice.transfers} Aktarma</b></span>
+                <span>🚶 <b>${Math.round(choice.walkDist)} m</b></span>
+                <span>💰 <b>${choice.cost} TL</b></span>
+            </div>`;
+
+        choice.it.legs.forEach(leg => {
+            const pts = polyline.decode(leg.legGeometry.points);
+            const line = L.polyline(pts, { color: colors[leg.mode] || "#333", weight: 6 }).addTo(map);
+            routeLayers.push(line);
+
+            const div = document.createElement("div");
+            div.className = "step";
+            div.style.borderLeftColor = colors[leg.mode] || "#333";
+            div.innerHTML = `
+                <span class="badge" style="background:${colors[leg.mode] || "#333"}">${modeNames[leg.mode] || leg.mode}</span>
+                <p style="margin:5px 0; font-size:13px;"><b>${leg.from.name}</b> → <b>${leg.to.name}</b></p>
+                <p style="margin:0; font-size:11px; color:#666;">${Math.round(leg.duration/60)} dk</p>
+            `;
+            dir.appendChild(div);
+        });
+        map.fitBounds(L.featureGroup(routeLayers).getBounds(), { padding: [40, 40] });
+    }
+
+    document.querySelectorAll(".pref-btn").forEach(btn => {
+        btn.onclick = () => {
+            document.querySelectorAll(".pref-btn").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            if (currentItineraries.length > 0) applyPreference();
+        }
+    });
+
+    document.getElementById('swapBtn').onclick = () => {
+        if (points.length < 2) return;
+        points.reverse(); markers.reverse();
+        updatePointDisplays();
+        fetchRoute();
+    };
+</script>
+
+</body>
+</html>

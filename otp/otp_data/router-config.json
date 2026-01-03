@@ -1,0 +1,8 @@
+{
+  "routingDefaults": {
+    "walkReluctance": 2.0,
+    "transferPenalty": 300,
+    "maxWalkDistance": 1500,
+    "waitReluctance": 1.0
+  }
+}
